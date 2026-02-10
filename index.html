@@ -1,0 +1,212 @@
+<!DOCTYPE html>
+<html lang="bn">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Income Platform Firebase (Compat)</title>
+<style>
+body { font-family: Arial, sans-serif; background:#f4f4f4; margin:0; padding:0; }
+header { background:#007bff; color:#fff; padding:15px; display:flex; justify-content:space-between; align-items:center; }
+header .balance { font-size:18px; }
+header .customer-care a { color:#fff; text-decoration:none; font-weight:bold; background:#28a745; padding:6px 10px; border-radius:5px; }
+.container { padding:20px; max-width:900px; margin:auto; }
+.form-section { background:#fff; padding:20px; border-radius:8px; margin-bottom:15px; box-shadow:0 2px 5px rgba(0,0,0,0.1); }
+.form-section input { padding:8px; margin:5px 0; width:100%; border-radius:5px; border:1px solid #ccc; }
+.form-section button { padding:10px 20px; background:#007bff; color:#fff; border:none; border-radius:5px; cursor:pointer; margin-top:10px; }
+.form-section button:hover{background:#0056b3;}
+.plan { background:#fff; padding:15px; margin-bottom:15px; border-radius:8px; box-shadow:0 2px 5px rgba(0,0,0,0.1); }
+.plan h3{ margin:0 0 5px; }
+.buy-btn{ display:inline-block; margin-top:10px; padding:10px 20px; background:#28a745; color:#fff; border:none; border-radius:5px; font-weight:bold; cursor:pointer; }
+.buy-btn:hover{ background:#218838; }
+.message { margin-top:10px; font-weight:bold; }
+.logout-btn { padding:8px 15px; background:#dc3545; color:#fff; border:none; border-radius:5px; cursor:pointer; }
+.logout-btn:hover { background:#b52a37; }
+.admin-section { background:#ffeeba; padding:15px; border-radius:8px; margin-bottom:15px; }
+</style>
+</head>
+<body>
+
+<header>
+    <div class="balance">💰 Balance: <span id="balance">0</span></div>
+    <div class="customer-care">
+        <a href="https://wa.me/544665555" target="_blank">Customer Care</a>
+        <button id="logoutBtn" class="logout-btn" style="display:none;" onclick="logoutUser()">Logout</button>
+    </div>
+</header>
+
+<div class="container">
+
+<!-- Auth -->
+<div id="auth-section" class="form-section">
+    <h3>Register / Login</h3>
+    <input type="text" id="username" placeholder="নাম">
+    <input type="email" id="email" placeholder="ইমেইল">
+    <input type="password" id="password" placeholder="পাসওয়ার্ড">
+    <button onclick="registerUser()">Register</button>
+    <button onclick="loginUser()">Login</button>
+    <div class="message" id="auth-msg"></div>
+</div>
+
+<!-- Bank -->
+<div id="bank-section" class="form-section" style="display:none;">
+    <h3>Deposit</h3>
+    <div class="message" id="deposit-msg"></div>
+    <button onclick="showDeposit()">Deposit Instructions</button>
+
+    <h3>Withdraw</h3>
+    <input type="number" id="withdraw-amount" placeholder="টাকার পরিমাণ">
+    <button onclick="requestWithdraw()">Withdraw</button>
+    <div class="message" id="withdraw-msg"></div>
+</div>
+
+<!-- Plans & UID -->
+<div id="plans-section" style="display:none;"></div>
+
+<!-- Admin Panel -->
+<div id="admin-section" style="display:none;" class="admin-section">
+    <h2>Admin Panel</h2>
+    <button onclick="viewUsers()">View All Users</button>
+    <div id="admin-msg" style="margin-top:10px;"></div>
+</div>
+
+</div>
+
+<!-- Firebase Compat SDK -->
+<script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-firestore-compat.js"></script>
+
+<script>
+// ===== Firebase Config =====
+const firebaseConfig = {
+  apiKey: "AIzaSyBVHnkFhJ9pcOPI_DUgboKhDQ40h0WqrHs",
+  authDomain: "incomeplatformdemo.firebaseapp.com",
+  projectId: "incomeplatformdemo",
+  storageBucket: "incomeplatformdemo.firebasestorage.app",
+  messagingSenderId: "888690295212",
+  appId: "1:888690295212:web:13e749f2538f05c1a9fa09",
+  measurementId: "G-Y2R0HPCW4R"
+};
+
+firebase.initializeApp(firebaseConfig);
+const db = firebase.firestore();
+
+// ===== Admin =====
+const admin = { username:"admin", password:"12345" };
+
+// ===== Plans =====
+let plans = [
+  {name:"Plan 1", deposit:500, daily:300},
+  {name:"Plan 2", deposit:1000, daily:500},
+  {name:"Plan 3", deposit:2000, daily:800}
+];
+
+let currentUser = null;
+
+// ===== Helpers =====
+function generateUserCode(){ return "UID." + Math.floor(100000 + Math.random()*900000); }
+
+// ===== Register =====
+function registerUser(){
+    let name = document.getElementById('username').value.trim();
+    let email = document.getElementById('email').value.trim().toLowerCase();
+    let pass = document.getElementById('password').value.trim();
+    const msg = document.getElementById('auth-msg');
+    if(!name||!email||!pass){ msg.style.color="red"; msg.innerText="সব ফিল্ড পূরণ করুন"; return; }
+
+    db.collection('users').doc(email).get().then(doc=>{
+        if(doc.exists){ msg.style.color="red"; msg.innerText="ইমেইল আগে ব্যবহার হয়েছে"; return; }
+
+        db.collection('users').doc(email).set({
+            name, email, password:pass, balance:0, plans:[], userCode:generateUserCode()
+        }).then(()=>{ msg.style.color="green"; msg.innerText="Registration Successful!"; });
+    });
+}
+
+// ===== Login =====
+function loginUser(){
+    let name = document.getElementById('username').value.trim();
+    let email = document.getElementById('email').value.trim().toLowerCase();
+    let pass = document.getElementById('password').value.trim();
+    const msg = document.getElementById('auth-msg');
+
+    if(name===admin.username && pass===admin.password){
+        currentUser={isAdmin:true,name:"Admin"};
+        document.getElementById('auth-section').style.display="none";
+        document.getElementById('admin-section').style.display="block";
+        document.getElementById('logoutBtn').style.display="inline-block";
+        viewUsers();
+        return;
+    }
+
+    db.collection('users').doc(email).get().then(doc=>{
+        if(!doc.exists){ msg.style.color="red"; msg.innerText="User not found"; return; }
+        const data = doc.data();
+        if(data.password!==pass || data.name!==name){ msg.style.color="red"; msg.innerText="Invalid Login"; return; }
+
+        currentUser = data;
+        document.getElementById('auth-section').style.display="none";
+        document.getElementById('bank-section').style.display="block";
+        document.getElementById('plans-section').style.display="block";
+        document.getElementById('logoutBtn').style.display="inline-block";
+        loadUserData();
+    });
+}
+
+// ===== Load User Data =====
+function loadUserData(){
+    document.getElementById('balance').innerText=currentUser.balance;
+    renderPlans();
+}
+
+// ===== Render Plans =====
+function renderPlans(){
+    const container=document.getElementById('plans-section');
+    container.innerHTML='';
+    plans.forEach((p,i)=>{
+        let btn = `<button class="buy-btn" onclick="buyPlan('${i}')">Buy Plan</button>`;
+        container.innerHTML += `<div class="plan"><h3>${p.name} - ${p.deposit} Taka</h3>
+        <p>Daily: ${p.daily} Taka</p>${btn}<div class="message" id="plan-msg-${i}"></div></div>`;
+    });
+}
+
+function buyPlan(idx){
+    const plan=plans[idx];
+    const userRef = db.collection('users').doc(currentUser.email);
+    userRef.update({
+        plans: firebase.firestore.FieldValue.arrayUnion(plan.name),
+        balance: firebase.firestore.FieldValue.increment(plan.daily)
+    }).then(()=>{
+        alert("Plan purchased & Balance Updated!");
+        userRef.get().then(doc=>{
+            currentUser=doc.data();
+            document.getElementById('balance').innerText=currentUser.balance;
+        });
+    });
+}
+
+// ===== Admin Functions =====
+function viewUsers(){
+    const container=document.getElementById('admin-msg');
+    container.innerHTML='';
+    db.collection('users').get().then(snapshot=>{
+        if(snapshot.empty){ container.innerHTML="❌ কোন ইউজার নেই"; return; }
+        snapshot.forEach(doc=>{
+            const u=doc.data();
+            container.innerHTML+=`<p>${u.name} | ${u.email} | 💰 ${u.balance} | Plans: ${u.plans.join(', ')}</p>`;
+        });
+    });
+}
+
+// ===== Logout =====
+function logoutUser(){
+    currentUser=null;
+    document.getElementById('auth-section').style.display="block";
+    document.getElementById('bank-section').style.display="none";
+    document.getElementById('plans-section').style.display="none";
+    document.getElementById('admin-section').style.display="none";
+    document.getElementById('logoutBtn').style.display="none";
+}
+</script>
+
+</body>
+</html>
